@@ -1,0 +1,13 @@
+{
+  "dotnet.defaultSolution": "ContosoUniversity.sln",
+  "omnisharp.defaultLaunchSolution": "ContosoUniversity.sln",
+  "files.exclude": {
+    "**/.git": true,
+    "**/obj": true,
+    "**/bin": true
+  },
+  "search.exclude": {
+    "**/obj": true,
+    "**/bin": true
+  }
+}
