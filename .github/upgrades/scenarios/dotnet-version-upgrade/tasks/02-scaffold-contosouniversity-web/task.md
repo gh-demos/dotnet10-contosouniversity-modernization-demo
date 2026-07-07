@@ -1,0 +1,9 @@
+# 02-scaffold-contosouniversity-web: Scaffold new ASP.NET Core 10 project
+
+### 02-scaffold-contosouniversity-web: Scaffold new ASP.NET Core 10 project
+
+Create a new SDK-style ASP.NET Core 10 web project named `ContosoUniversity.Web` (targeting `net10.0`) alongside the existing `ContosoUniversity` project in the same solution folder. Add the new project to `ContosoUniversity.sln`. The old project remains live and unmodified throughout the entire migrate phase — side-by-side means the legacy MVC 5 app continues to exist as the fallback.
+
+Configure the essential project structure: `Program.cs` with middleware pipeline, `appsettings.json` with connection strings (migrated from `Web.config`), and `appsettings.Development.json`. Add the following packages to the new project: `Microsoft.AspNetCore.SystemWebAdapters` (confirmed option: Use System.Web Adapters — enables incremental migration of code dependent on `System.Web.HttpContext` and related types), `Microsoft.Windows.Compatibility` (confirmed option: Windows Compatibility Pack — required for `System.Messaging.MessageQueue` and related MSMQ APIs used in `NotificationService`), and `Microsoft.EntityFrameworkCore.SqlServer` 10.0.x (upgrading from 3.1.32). Set `<Nullable>disable</Nullable>` in the new project file (confirmed option: Leave Disabled). Set up a YARP reverse proxy stub (`Microsoft.ReverseProxy`) or configure the new project to handle all routes and proxy unimplemented routes to the legacy app during incremental migration.
+
+**Done when**: `ContosoUniversity.Web` project created, added to solution, builds successfully targeting `net10.0`; `Program.cs` has basic ASP.NET Core MVC middleware registered; `Microsoft.AspNetCore.SystemWebAdapters`, `Microsoft.Windows.Compatibility`, and EF Core 10 packages referenced; nullable disabled; connection string in `appsettings.json`; project runs and returns a stub 200 response.
