@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using ContosoUniversity.Web.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace ContosoUniversity.Web.Data
 {
@@ -8,8 +9,8 @@ namespace ContosoUniversity.Web.Data
     {
         public static void Initialize(SchoolContext context)
         {
-            // Ensure the database is created
-            context.Database.EnsureCreated();
+            // Apply any pending migrations (replaces EnsureCreated now that migrations are in place)
+            context.Database.Migrate();
 
             // Look for any students.
             if (context.Students.Any())
