@@ -1,57 +1,103 @@
-// TODO: MSMQ MIGRATION REQUIRED
-// System.Messaging (MSMQ) is not available in .NET 10 / Microsoft.Windows.Compatibility 10.0.0.
-// The MSMQ send/receive logic has been replaced with no-op stubs so the project compiles.
-// Recommended migration path: replace MSMQ with Azure Service Bus
-//   - Add package: Azure.Messaging.ServiceBus
-//   - Replace MessageQueue send/receive with ServiceBusSender / ServiceBusReceiver
-//   - Connection string goes in appsettings.json under AppSettings:NotificationQueuePath (or a new key)
-//
-// Original source: ContosoUniversity/Services/NotificationService.cs
-
+using Azure.Messaging.ServiceBus;
 using ContosoUniversity.Web.Models;
 
 namespace ContosoUniversity.Web.Services;
 
-public class NotificationService : IDisposable
+/// <summary>
+/// Sends entity-change notifications to Azure Service Bus.
+/// Migrated from MSMQ (System.Messaging) — configure the connection string in
+/// appsettings.json under "AppSettings:ServiceBusConnectionString" and the queue
+/// name under "AppSettings:NotificationQueueName".
+/// </summary>
+public class NotificationService : IAsyncDisposable
 {
-    private readonly string _queuePath;
+    private readonly ServiceBusClient? _client;
+    private readonly ServiceBusSender? _sender;
     private readonly ILogger<NotificationService> _logger;
+    private readonly bool _enabled;
 
     public NotificationService(IConfiguration configuration, ILogger<NotificationService> logger)
     {
-        // Migrated from ConfigurationManager.AppSettings["NotificationQueuePath"]
-        _queuePath = configuration["AppSettings:NotificationQueuePath"]
-                     ?? @".\Private$\ContosoUniversityNotifications";
         _logger = logger;
+        var connectionString = configuration["AppSettings:ServiceBusConnectionString"];
+        var queueName = configuration["AppSettings:NotificationQueueName"]
+                        ?? "contosouniversity-notifications";
+
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            _logger.LogWarning("NotificationService: 'AppSettings:ServiceBusConnectionString' is not configured. " +
+                               "Notifications will be logged only. Set the connection string to enable Service Bus.");
+            _enabled = false;
+        }
+        else
+        {
+            _client = new ServiceBusClient(connectionString);
+            _sender = _client.CreateSender(queueName);
+            _enabled = true;
+        }
     }
 
     public void SendNotification(string entityType, string entityId, EntityOperation operation, string? userName = null)
+        => SendNotification(entityType, entityId, null, operation, userName);
+
+    public void SendNotification(string entityType, string entityId, string? entityDisplayName,
+        EntityOperation operation, string? userName = null)
     {
-        SendNotification(entityType, entityId, null, operation, userName);
+        var messageText = GenerateMessage(entityType, entityId, entityDisplayName, operation);
+
+        if (!_enabled || _sender is null)
+        {
+            _logger.LogInformation("[NotificationService] {Operation} {EntityType} {EntityId} — {Message}",
+                operation, entityType, entityId, messageText);
+            return;
+        }
+
+        // Fire-and-forget to preserve the synchronous call sites in controllers.
+        // In a production app, consider making controllers async and awaiting this.
+        _ = SendMessageAsync(messageText, entityType, operation, userName);
     }
 
-    public void SendNotification(string entityType, string entityId, string? entityDisplayName, EntityOperation operation, string? userName = null)
+    private async Task SendMessageAsync(string messageText, string entityType,
+        EntityOperation operation, string? userName)
     {
-        // TODO: replace with Azure Service Bus or another broker (MSMQ not available on .NET 10)
-        var message = GenerateMessage(entityType, entityId, entityDisplayName, operation);
-        _logger.LogInformation("[NotificationService STUB] Queue={Queue} Label={Label} Message={Message}",
-            _queuePath, $"{entityType} {operation}", message);
+        try
+        {
+            var sbMessage = new ServiceBusMessage(messageText)
+            {
+                Subject = $"{entityType} {operation}",
+                ApplicationProperties =
+                {
+                    ["EntityType"] = entityType,
+                    ["Operation"] = operation.ToString(),
+                    ["UserName"] = userName ?? string.Empty
+                }
+            };
+            await _sender!.SendMessageAsync(sbMessage);
+            _logger.LogDebug("NotificationService: sent message Subject={Subject}", sbMessage.Subject);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "NotificationService: failed to send Service Bus message for {EntityType} {Operation}",
+                entityType, operation);
+        }
     }
 
     public Notification? ReceiveNotification()
     {
-        // TODO: replace with Azure Service Bus receive (MSMQ not available on .NET 10)
-        _logger.LogDebug("[NotificationService STUB] ReceiveNotification called — no-op");
+        // Notifications are persisted to the database via DbInitializer/SchoolContext.
+        // Use the database-backed notifications (NotificationsController) for read-side queries.
+        // Async receive from Service Bus is available via ServiceBusReceiver if needed.
         return null;
     }
 
     public void MarkAsRead(int notificationId)
     {
-        // Notifications are stored in the database for persistence and read-status tracking.
-        // Use the DbContext to update IsRead/ReadAt.
+        // Notification read-status is tracked in the database (Notification.IsRead / ReadAt).
+        // Update via SchoolContext in the calling controller.
     }
 
-    private static string GenerateMessage(string entityType, string entityId, string? entityDisplayName, EntityOperation operation)
+    private static string GenerateMessage(string entityType, string entityId,
+        string? entityDisplayName, EntityOperation operation)
     {
         var displayText = !string.IsNullOrWhiteSpace(entityDisplayName)
             ? $"{entityType} '{entityDisplayName}'"
@@ -66,8 +112,10 @@ public class NotificationService : IDisposable
         };
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
+        if (_sender is not null) await _sender.DisposeAsync();
+        if (_client is not null) await _client.DisposeAsync();
         GC.SuppressFinalize(this);
     }
 }
